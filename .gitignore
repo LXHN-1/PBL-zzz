@@ -1,0 +1,15 @@
+# 编译产物
+build/
+x64/
+Debug/
+Release/
+.vs/
+*.exe
+*.pdb
+*.ilk
+*.idb
+*.obj
+# 但保留 assets 里的 OBJ 模型（上面 *.obj 会误伤它们）
+!assets/*.obj
+# Word 临时锁文件
+~$*
