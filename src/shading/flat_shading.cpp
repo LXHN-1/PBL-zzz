@@ -11,8 +11,6 @@ Vec3 computeFaceNormal(const Vec3& p0,
                        const Vec3& p1,
                        const Vec3& p2)
 {
-    // 逆时针绕序时，(p1-p0) × (p2-p0) 指向正面外侧。
-    // Flat 着色必须使用几何面法线，不能使用 OBJ 的平滑顶点法线。
     return normalize(cross(p1 - p0, p2 - p0));
 }
 
@@ -56,7 +54,6 @@ Vec3 computeFlatColor(const Vec3& p0,
     const Vec3 specular =
         material.specularColor * light.color * specularFactor;
 
-    // 线性 RGB，不在光照计算过程中做 gamma 编码。
     return ambient + diffuse + specular;
 }
 
@@ -65,7 +62,6 @@ void applyFlatShading(std::vector<minihall::ShadedVertex>& vertices,
                       const Light& light,
                       const Material& material)
 {
-    // 每三个顶点是一个三角形。
     for (std::size_t i = 0; i + 2 < vertices.size(); i += 3)
     {
         const Vec3 color = computeFlatColor(
