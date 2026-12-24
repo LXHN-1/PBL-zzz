@@ -24,7 +24,7 @@ constexpr float kCameraHeight = 1.6f;  // 相机离地高度（米）
 constexpr float kLightHeight  = 3.5f;  // 主灯离地高度（米）
 constexpr int   kRenderWidth  = 320;   // 光追/对照分辨率宽
 constexpr int   kRenderHeight = 240;    // 光追/对照分辨率高
-constexpr float kDefaultFovYDeg = 60.0f;
+constexpr float kDefaultFovYdeg = 60.0f;
 constexpr float kDefaultNear    = 0.1f;
 constexpr float kDefaultFar     = 50.0f;
 // 阴影偏移量：单位（光源空间距离 还是 标准化深度）由 A 与 C 共同冻结；

@@ -151,17 +151,20 @@ inline Mat4 matLookAtDir(const Vec3& eye, const Vec3& forward, const Vec3& up) {
     Vec3 u = s.cross(f);                       // 相机上方向
 
     // 列主序：每一列分别是右、上、前（取反）方向
-    Mat4 R;
-    R(0, 0) = s.x;  R(1, 0) = s.y;  R(2, 0) = s.z;
-    R(0, 1) = u.x;  R(1, 1) = u.y;  R(2, 1) = u.z;
-    R(0, 2) = -f.x; R(1, 2) = -f.y; R(2, 2) = -f.z;
+    Mat4 V;
+    V(0, 0) = s.x;  V(1, 0) = s.y;  V(2, 0) = s.z;
+    V(0, 1) = u.x;  V(1, 1) = u.y;  V(2, 1) = u.z;
+    V(0, 2) = -f.x; V(1, 2) = -f.y; V(2, 2) = -f.z;
 
-    Mat4 T;
-    T(3, 0) = -s.dot(eye);
-    T(3, 1) = -u.dot(eye);
-    T(3, 2) =  f.dot(eye);
+    // 视图矩阵的平移项直接写成 -R·eye：
+    //   V = [ R  -R·eye ]
+    //       [ 0     1   ]
+    // 注意不能再拿一个已经存了 -R·eye 的平移矩阵去左乘 R，否则会重复旋转。
+    V(3, 0) = -s.dot(eye);
+    V(3, 1) = -u.dot(eye);
+    V(3, 2) =  f.dot(eye);
 
-    return Mat4::multiply(R, T);
+    return V;
 }
 
 // eye 相机位置；target 观察目标；up 上方向。
