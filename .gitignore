@@ -13,3 +13,5 @@ Release/
 !assets/*.obj
 # Word 临时锁文件
 ~$*
+# Visual Studio 本机用户设置
+*.vcxproj.user
