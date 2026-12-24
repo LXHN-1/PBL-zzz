@@ -1,11 +1,13 @@
 // ============================================================================
 //  src/raytrace/RayTracer.cpp  —  CPU 光追实现（负责人：D）
-//  公式：射线求交（二次方程 / Möller–Trumbore）、针孔相机、Phong 直接光、
-//        阴影射线、一次镜面反射 R=I-2(I·N)N。
-//  颜色：全程线性 RGB；写 PPM / 贴屏前才做 gamma 2.2。
+//  公式：射线求交（二次方程 / Möller–Trumbore）、针孔相机、
+//        Blinn–Phong 直接光（与 C 的 shading 口径一致）、阴影射线、
+//        一次镜面反射 R=I-2(I·N)N。
+//  颜色：全程线性 RGB；写 PPM / 贴屏前使用 C 的 sRGB 分段传递函数。
 // ============================================================================
 #define _CRT_SECURE_NO_WARNINGS
 #include "raytrace/RayTracer.h"
+#include "shading/color_utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,13 +19,6 @@ namespace pbl {
 namespace {
 
 constexpr float kInf = std::numeric_limits<float>::max();
-
-Vec3 clamp01(const Vec3& c) {
-    auto clamp = [](float v) {
-        return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
-    };
-    return Vec3(clamp(c.x), clamp(c.y), clamp(c.z));
-}
 
 // 逐分量乘：颜色调制 / 材质系数。
 Vec3 mul(const Vec3& a, const Vec3& b) {
@@ -45,13 +40,6 @@ Vec3 debugColor(int id) {
 }
 
 } // namespace
-
-Vec3 gammaEncode(const Vec3& linear, float gamma) {
-    const Vec3 c = clamp01(linear);
-    return Vec3(std::pow(c.x, 1.0f / gamma),
-                std::pow(c.y, 1.0f / gamma),
-                std::pow(c.z, 1.0f / gamma));
-}
 
 // CPU 纹理：repeat wrap + bilinear。
 // v=0 对应图像底部，v=1 对应图像顶部；像素 row 0 视为图像顶行。
@@ -236,13 +224,25 @@ Vec3 RayTracer::albedoAt(const HitRecord& rec, const core::Material& m) const {
     return m.albedo;
 }
 
-// Phong 直接光：ambient + 各灯 diffuse/specular；withShadows 时用 shadow ray 判遮挡。
+// 按 C 的 shading 口径做直接光：
+//   baseColor      <- core::Material::albedo（有纹理时再乘纹理）
+//   specularColor  <- core::Material::ks
+//   shininess      <- core::Material::shininess
+//   ambientStrength<- core::SceneState::ambient.x（C 的 Light 是逐灯 scalar，
+//                     A 的 SceneState 只有全局 Vec3 ambient，暂取 x 分量；
+//                     单灯场景把 scene.ambient 设成 (strength,strength,strength)）
+//   light.color    <- core::Light::color（C 的 Light 没有 intensity 字段，暂忽略 intensity）
+// 高光使用 Blinn 半程向量 H=normalize(L+V)，与 C 的 flat_shading 一致。
 Vec3 RayTracer::shadeDirect(const HitRecord& rec, const Vec3& V, bool withShadows) const {
     const core::Material& m = scene_.objects[static_cast<size_t>(rec.objectIndex)].mat;
-    const Vec3 albedo = albedoAt(rec, m);
-    Vec3 out = mul(mul(albedo, m.ka), scene_.ambient);
+    const Vec3 base = albedoAt(rec, m);
+    const float ambientStrength = scene_.ambient.x;
+    Vec3 out(0, 0, 0);
 
     for (const core::Light& li : scene_.lights) {
+        // C 的 ambient 是每盏灯一项：baseColor * light.color * ambientStrength。
+        out += mul(base, li.color) * ambientStrength;
+
         const Vec3  toL = li.pos - rec.P;
         const float dist = toL.length();
         if (dist < core::kEps) continue;
@@ -252,14 +252,27 @@ Vec3 RayTracer::shadeDirect(const HitRecord& rec, const Vec3& V, bool withShadow
 
         if (withShadows && occluded(rec.P + rec.N * core::kSelfEps, L, dist)) continue;
 
-        const Vec3 radiance = li.color * li.intensity;
-        out += mul(mul(albedo, m.kd), radiance) * ndl;
+        // C 的 diffuse：baseColor * light.color * (N·L)。
+        out += mul(base, li.color) * ndl;
 
-        const Vec3  Rl  = reflect(-L, rec.N);
-        const float rdv = std::max(0.0f, Rl.dot(V));
-        if (rdv > 0.0f) {
-            out += mul(m.ks, radiance) * std::pow(rdv, m.shininess);
+        // C 的 specular：specularColor * light.color * (N·H)^shininess。
+        const Vec3  H   = (L + V).normalized();
+        const float ndh = std::max(0.0f, rec.N.dot(H));
+        const float shininess = std::max(m.shininess, 1.0f);
+        if (ndh > 0.0f) {
+            out += mul(m.ks, li.color) * std::pow(ndh, shininess);
         }
+    }
+    return out;
+}
+
+// 直接光关闭时只保留 C 口径的 ambient（每盏灯一项）。
+Vec3 RayTracer::ambientOnly(const HitRecord& rec, const core::Material& m) const {
+    const Vec3 base = albedoAt(rec, m);
+    const float ambientStrength = scene_.ambient.x;
+    Vec3 out(0, 0, 0);
+    for (const core::Light& li : scene_.lights) {
+        out += mul(base, li.color) * ambientStrength;
     }
     return out;
 }
@@ -281,7 +294,7 @@ Vec3 RayTracer::tracePrimary(const Ray& ray, const RenderOptions& opt, Reflectio
     const Vec3 V = -ray.d;
     const Vec3 local = opt.enableDirect
         ? shadeDirect(rec, V, opt.enableShadows)
-        : mul(mul(albedoAt(rec, m), m.ka), scene_.ambient);
+        : ambientOnly(rec, m);
     Vec3 result = local;
 
     if (m.isMirror && m.reflectivity > 0.0f) {
@@ -324,17 +337,17 @@ void RayTracer::render(Framebuffer& fb, const RenderOptions& opt) const {
     }
 }
 
-// 写 P6 PPM；写前 gamma 编码并量化。
+// 写 P6 PPM；写前复用 C 的 sRGB 分段传递函数，与光栅化显示口径一致。
 bool writePPM(const std::string& path, const Framebuffer& fb) {
     std::FILE* fp = std::fopen(path.c_str(), "wb");
     if (!fp) return false;
     std::fprintf(fp, "P6\n%d %d\n255\n", fb.w, fb.h);
     for (size_t i = 0; i < fb.pix.size(); ++i) {
-        const Vec3 c = gammaEncode(fb.pix[i]);
+        const Vec3 c = fb.pix[i];
         const unsigned char rgb[3] = {
-            static_cast<unsigned char>(std::lround(clamp01(c).x * 255.0f)),
-            static_cast<unsigned char>(std::lround(clamp01(c).y * 255.0f)),
-            static_cast<unsigned char>(std::lround(clamp01(c).z * 255.0f))
+            static_cast<unsigned char>(std::lround(shading::linearToSrgb(c.x) * 255.0f)),
+            static_cast<unsigned char>(std::lround(shading::linearToSrgb(c.y) * 255.0f)),
+            static_cast<unsigned char>(std::lround(shading::linearToSrgb(c.z) * 255.0f))
         };
         std::fwrite(rgb, 1, 3, fp);
     }

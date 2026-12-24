@@ -31,9 +31,6 @@ inline Vec3 reflect(const Vec3& I, const Vec3& N) {
     return I - N * (2.0f * I.dot(N));
 }
 
-// 显示前 gamma 编码（线性 RGB -> 显示 RGB），只在写 PPM / 贴屏前调用。
-Vec3 gammaEncode(const Vec3& linear, float gamma = 2.2f);
-
 // ---------------- 渲染接口 ----------------
 enum class ShadeMode {
     Lit,        // 直接光（+ 可选一次镜面间接光）
@@ -111,18 +108,20 @@ public:
     // 场景最近交点。
     bool closestHit(const Ray& ray, float tMin, float tMax, HitRecord& rec) const;
 
-    // 局部直接光：ambient + 各灯 diffuse/specular，含可选阴影射线；返回线性 RGB。
+    // 局部直接光：按 C 的 shading 口径（Blinn 半程向量 + ambientStrength），
+    // 含可选阴影射线；返回线性 RGB。
     Vec3 shadeDirect(const HitRecord& rec, const Vec3& V, bool withShadows) const;
 
     // 单条主射线：调试模式 / Lit 模式；镜面物体可选一次反射；log 可为空。
     Vec3 tracePrimary(const Ray& ray, const RenderOptions& opt, ReflectionLog* log = nullptr) const;
 
-    // 渲染整帧（线性 RGB；不在这里做 gamma）。
+    // 渲染整帧（线性 RGB；不在这里做显示编码）。
     void render(Framebuffer& fb, const RenderOptions& opt) const;
 
 private:
     bool occluded(const Vec3& shadowOrigin, const Vec3& L, float lightDist) const;
     Vec3 albedoAt(const HitRecord& rec, const core::Material& m) const;
+    Vec3 ambientOnly(const HitRecord& rec, const core::Material& m) const;
 
     const core::SceneState& scene_;   // 只读
 };
@@ -131,7 +130,7 @@ private:
 // UV 约定：u 向右、v 向上；像素数据按行优先、row 0 在图像最上方。
 Vec3 sampleTexture(const core::Texture& tex, float u, float v);
 
-// 写二进制 PPM（P6）：内部做 gamma 编码并 clamp 到 [0,255]。
+// 写二进制 PPM（P6）：写前按 C 的 sRGB 分段传递函数编码并量化到 0..255。
 bool writePPM(const std::string& path, const Framebuffer& fb);
 
 } // namespace pbl

@@ -7,7 +7,7 @@
 - 依赖：A 冻结的 `src/core/SceneState.h`（`core::SceneState`、`core::Camera`、`core::Triangle`、`core::Texture` 等）
 
 > 当前状态：D 的 raytrace 和 nav2d 已写入 `PBL-zzz`，两套回归测试全部通过。
-> C 的 `src/shading` 目前仍为空；因此本说明里的直接光按 D 任务文档采用 **Phong**，纹理采样采用 **repeat + bilinear**。如果 C 最终选 Blinn–Phong / 距离衰减 / 其它采样口径，需要同步改 `shadeDirect` 和 `sampleTexture`。
+> 光照/材质/显示编码现已按 **C 的 `src/shading` 口径**对齐：Blinn 半程向量、`baseColor/specularColor/shininess`、`ambientStrength`、sRGB 分段传递函数。D 仍然只读 A 的 `core::SceneState`，两者通过下面的映射衔接。
 
 ---
 
@@ -29,7 +29,7 @@
               │                                       │
         Framebuffer（线性 RGB）                  Canvas（8 位二维像素）
               │                                       │
-        gammaEncode → PPM / 贴屏                  app 贴屏
+     C 的 linearToSrgb → PPM / 贴屏            app 贴屏
 ```
 
 两条路径都只读同一份 `SceneState`：
@@ -76,9 +76,7 @@ D 的求交函数在出口统一保证 `N·d < 0`，即法线朝向射线来的�
 |---|---|---|
 | `Ray::Ray(o, d)` | 构造射线并把方向归一化 | 输入起点/方向；输出单位方向射线 |
 | `reflect(I, N)` | 反射方向 `R = I - 2(I·N)N` | `I` 入射方向（指向表面），`N` 单位法线；输出反射方向 |
-| `gammaEncode(linear, gamma=2.2)` | 线性 RGB → 显示 RGB | 先 clamp 到 `[0,1]`，再逐通道 `pow(c, 1/gamma)` |
 | `sampleTexture(tex, u, v)` | CPU 纹理采样 | 输入 `core::Texture` 与 UV；输出线性 RGB。repeat wrap + bilinear，`v=0` 对应图像底部、`v=1` 对应顶部 |
-| `clamp01(c)` | 逐通道截断到 `[0,1]` | 内部辅助 |
 | `mul(a, b)` | 逐分量乘 | 颜色调制 / 材质系数相乘；不是向量点乘 |
 | `debugColor(id)` | 给 `E1..F` 生成固定伪彩色 | ObjectId 调试模式用 |
 
@@ -92,8 +90,8 @@ D 的求交函数在出口统一保证 `N·d < 0`，即法线朝向射线来的�
 | `intersectTriangle(ray, tri, id, objIndex, primIndex, tMin, tMax, rec)` | 射线-三角形 Möller–Trumbore | 命中填 `t/P/N/uv/baryU/baryV`；双面求交 |
 | `closestHit(ray, tMin, tMax, rec)` | 遍历所有物体，找最小正 `t` | 球用 `intersectSphere`，网格用 `intersectTriangle`；没有命中返回 false |
 | `tracePrimary(ray, opt, log)` | 单条主射线的完整处理 | 命中后按模式返回调试色或 Lit 颜色；镜面物体可选一次反射 |
-| `render(fb, opt)` | 逐像素渲染整帧 | 只写线性 RGB，不做 gamma |
-| `writePPM(path, fb)` | 写二进制 P6 PPM | 写前 `gammaEncode` + 量化到 0..255 |
+| `render(fb, opt)` | 逐像素渲染整帧 | 只写线性 RGB，不做显示编码 |
+| `writePPM(path, fb)` | 写二进制 P6 PPM | 写前调用 C 的 `shading::linearToSrgb` + 量化到 0..255 |
 
 ### 光照与阴影
 
@@ -101,7 +99,8 @@ D 的求交函数在出口统一保证 `N·d < 0`，即法线朝向射线来的�
 |---|---|---|
 | `occluded(origin, L, lightDist)` | 阴影射线是否被挡 | 从 `P+N*kSelfEps` 朝灯走，区间 `(kEps, lightDist-kSelfEps)`；碰到任何物体就返回 true |
 | `albedoAt(rec, mat)` | 取命中点的基色 | 有合法纹理索引时 `mat.albedo * sampleTexture(...)`，否则 `mat.albedo` |
-| `shadeDirect(rec, V, withShadows)` | 局部 Phong 直接光 | 环境光 + 每盏灯的漫反射/镜面高光；被遮挡的灯跳过 |
+| `shadeDirect(rec, V, withShadows)` | 按 C 口径的 Blinn 直接光 | `baseColor * light.color * ambientStrength` + `baseColor * light.color * (N·L)` + `specularColor * light.color * (N·H)^n`；被遮挡的灯跳过 |
+| `ambientOnly(rec, mat)` | `enableDirect=false` 时只保留 C 口径的 ambient | 每盏灯 `baseColor * light.color * ambientStrength` |
 | `tracePrimary(...)` 的镜面分支 | 一次镜面间接光 | `R = reflect(I,N)`；次射线最近命中；次命中只调用 `shadeDirect`，不再递归 |
 
 ### 数学公式
@@ -146,19 +145,37 @@ d     = normalize(forward + nx*aspect*tan(fovY/2)*right
                            + ny*tan(fovY/2)*up')
 ```
 
-**Phong 直接光**：
+**按 C 口径的 Blinn 直接光**：
 
 ```text
-I = albedo * ka * ambient
-  + Σ_灯 radiance * (albedo * kd * max(0,N·L)
-                    + ks * max(0,R_l·V)^shininess)
+baseColor     = Material::albedo（有纹理时再乘纹理）
+specularColor = Material::ks
+ambientStrength = SceneState::ambient.x（C 的 Light 是逐灯 scalar，这里映射为全局值）
+light.color   = Light::color（C 的 Light 没有 intensity，当前忽略 D 的 intensity）
 
-radiance = 灯色 * 强度
-R_l = reflect(-L, N)
+I = Σ_灯 [
+      baseColor * light.color * ambientStrength
+    + baseColor * light.color * max(0,N·L)
+    + specularColor * light.color * max(0,N·H)^shininess
+    ]
+
+H = normalize(L + V)
 V = 指向观察者（主射线里 = -ray.d）
 ```
 
-被阴影射线挡住的灯整项跳过。D 的当前实现无距离衰减；`kShadowBias` 不进入光追（光追用 shadow ray 可见性）。
+被阴影射线挡住的灯只跳过 diffuse/specular，ambient 仍保留。D 的当前实现无距离衰减；`kShadowBias` 不进入光追（光追用 shadow ray 可见性）。
+
+**与 A 的 `core::Material` 字段映射**：
+
+| C 的 `shading::Material` | A 的 `core::Material` |
+|---|---|
+| `baseColor` | `albedo`（有纹理时 `albedo * texture`） |
+| `specularColor` | `ks` |
+| `shininess` | `shininess` |
+| `Light.ambientStrength` | `SceneState::ambient.x` |
+| `Light.color` | `Light::color` |
+
+`core::Material::ka`、`kd` 和 `core::Light::intensity` 目前按 C 的口径被忽略；最终场景数据应把 `ambient` 设成 C 的 `ambientStrength` 值，把 `ks` 设成 C 的 `specularColor`。
 
 **一次镜面反射**：
 
@@ -179,7 +196,7 @@ final = (1-k)*local + k*reflected    （k = material.reflectivity）
 | `GeoNormal` | `N*0.5 + 0.5` | 看法线连续、翻面、黑斑 |
 | `ObjectId` | 每个 `ObjectId` 固定伪彩色 | 与光栅化轮廓/遮挡做 diff |
 | `Albedo` | 材质基色 / 纹理 | 看材质分区、UV、纹理 |
-| `Lit` | Phong 直接光（+ 可选反射） | M3 正式图 |
+| `Lit` | 按 C 口径的 Blinn 直接光（+ 可选反射） | M3 正式图 |
 
 ## 1.3 光追数据流
 
@@ -213,7 +230,7 @@ render(fb,opt)
 ## 1.4 颜色与实验③口径
 
 - 内部全程线性 RGB；
-- 只有 `writePPM` 和贴屏前做 gamma 2.2；
+- 只有 `writePPM` 和贴屏前调用 C 的 `shading::linearToSrgb`（标准 sRGB 分段函数）；
 - `ReflectionLog` 的 `rgbLocal/rgbReflected/rgbFinal` 都是线性值；
 - 实验③对比 E1 球面反射 E3（橙色）与移开 E3 后反射 W（棋盘格）时，必须保持同机位，只改 E3 的位置；
 - 反射次射线不要递归；否则不再是“一次间接光”。
@@ -398,24 +415,27 @@ returnToP1：s=pauseArcS，强制 Paused（给光追冻结当前帧）
 
 - 光追和光栅化用同一 `SceneState::camera`、同宽高；
 - M1 同机位对照建议固定 320×240；
-- 两边颜色都从线性 RGB 出发，显示前同 gamma；
+- 两边颜色都从线性 RGB 出发，显示前同用 C 的 sRGB 编码；
 - B 的 `Exp1Test.cpp` 目前仍然用 `z=-1`、`near=0.4` 的旧测试坐标，尚未更新；D 的模块不依赖它，但实验①最终要改。
 
-## 3.3 与 C 的着色
+## 3.3 与 C 的着色（已按 C 对齐）
 
-D 当前实现采用：
+D 的 `shadeDirect` 已改为与 C 的 `flat_shading` 相同的口径：
 
-- 课程版 Phong：`R_l = reflect(-L,N)`，`(R_l·V)^n`；
+- Blinn 高光：`H = normalize(L + V)`，`(N·H)^shininess`；
+- `baseColor = Material::albedo`；`specularColor = Material::ks`；
+- 无 `kd`：diffuse 直接 `baseColor * light.color * (N·L)`；
+- ambient：每盏灯 `baseColor * light.color * ambientStrength`，`ambientStrength = SceneState::ambient.x`；
 - 无距离衰减；
-- 环境光 `albedo*ka*ambient`；
-- 高光只乘 `ks`，不乘 albedo；
-- 纹理：`repeat wrap + bilinear`，`v=0` 对应图像底部；`albedo * texture`。
+- `Light::intensity` 暂忽略（C 的 Light 没有该字段）；
+- 显示编码复用 C 的 `shading::linearToSrgb`，不再使用 D 自己的 gamma 2.2。
 
-如果 C 的 `src/shading` 最终选择 Blinn–Phong、距离衰减或其它 UV 翻转/采样函数，**两边必须统一**，否则同机位光追图和光栅图颜色不可比。修改点集中在：
+如果 C 之后给 `Light`/`Material` 增加 `intensity`、纹理或其它字段，D 需要同步这里：
 
 - `RayTracer::shadeDirect`
 - `sampleTexture`
 - `RayTracer::albedoAt`
+- `RayTracer::writePPM`
 
 ---
 
@@ -424,8 +444,8 @@ D 当前实现采用：
 在 VS 开发者命令行中，从仓库根目录：
 
 ```bat
-cl /nologo /std:c++17 /EHsc /utf-8 /W3 /I src ^
-   tests\test_ray.cpp src\raytrace\RayTracer.cpp ^
+cl /nologo /std:c++17 /EHsc /utf-8 /W3 /I src /I src\pipeline ^
+   tests\test_ray.cpp src\raytrace\RayTracer.cpp src\shading\color_utils.cpp ^
    /Fe:test_ray.exe
 test_ray.exe
 
@@ -497,9 +517,9 @@ Bézier 的 `t` 是参数不是弧长。控制点密集处 `t` 走得慢；用�
 
 ## 六、当前仓库状态
 
-- `src/raytrace/RayTracer.h/.cpp`：已放入仓库，编译通过；
+- `src/raytrace/RayTracer.h/.cpp`：已放入仓库，现已按 C 的 shading 口径对齐；
 - `src/nav2d/Nav2D.h/.cpp`：已放入仓库，编译通过；
 - `tests/test_ray.cpp`、`tests/test_nav2d.cpp`：已放入仓库，两套测试全部通过；
-- 尚未提交 git，方便你检查后上传；
-- B 的 `Exp1Test.cpp` 旧坐标和 C 的 `src/shading` 空目录不在本次 D 修改范围内，仍需对应成员处理；
-- C 的最终光照/纹理口径若与本说明不同，以 C 的最终公式为准，改 `shadeDirect`、`sampleTexture`、`albedoAt` 三个点即可。
+- 本次 D 修改后需要重新提交/推送；
+- B 的 `Exp1Test.cpp` 旧坐标 `z=-1`、`near=0.4` 仍需 B 更新；
+- C 目前只有 Flat 着色；后续 C 增加 Gouraud/Phong、纹理、阴影图时，应继续沿用本说明里的同一套 `baseColor/specularColor/shininess/ambientStrength/sRGB` 口径。

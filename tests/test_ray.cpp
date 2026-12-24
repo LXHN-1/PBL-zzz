@@ -1,6 +1,6 @@
 // ============================================================================
 //  tests/test_ray.cpp  —  D 的 raytrace 全套自测
-//  覆盖：球/三角求交、反射、主射线、Phong 直接光、阴影、一次镜面反射、
+//  覆盖：球/三角求交、反射、主射线、Blinn 直接光（C 口径）、阴影、一次镜面反射、
 //        纹理采样、ReflectionLog。
 //  说明：合成场景里 E1 暂用 ShapeType::Sphere 仅测试球求交；正式场景按
 //        A 的标准 E1 是 OBJ 三角网格。
@@ -173,11 +173,11 @@ int main() {
               "indirect ON: final == (1-k)*local + k*reflected");
         check(!near3(cOn, cOff, 1e-3f), "indirect ON and OFF differ");
 
-        // 直接光数值应与 D 文档的手算场景一致。
-        check(near3(logOn.rgbLocal, Vec3(0.1330f, 0.1330f, 0.1330f), 2e-3f),
-              "direct light: local ~0.1330 gray");
-        check(near3(logOn.rgbReflected, Vec3(0.4419f, 0.2210f, 0.0442f), 3e-3f),
-              "direct light: reflected E3 orange");
+        // 按 C 的 shading 口径（baseColor/specularColor/Blinn/ambientStrength）手算。
+        check(near3(logOn.rgbLocal, Vec3(0.2543f, 0.2543f, 0.2543f), 2e-3f),
+              "direct light: local ~0.2543 gray (C shading)");
+        check(near3(logOn.rgbReflected, Vec3(0.6274f, 0.3137f, 0.0627f), 3e-3f),
+              "direct light: reflected E3 orange (C shading)");
 
         std::printf("    [data] R=(%.4f,%.4f,%.4f) hitId=%d t=%.4f\n",
                     logOn.R.x, logOn.R.y, logOn.R.z, logOn.hitObjectId,
@@ -228,7 +228,7 @@ int main() {
         std::printf("    [data] shadow lit=(%.4f,%.4f,%.4f) shadowed=(%.4f,%.4f,%.4f)\n",
                     lit.x, lit.y, lit.z, shadowed.x, shadowed.y, shadowed.z);
         check(lit.x > 0.5f, "shadow OFF: floor receives direct light");
-        check(near3(shadowed, Vec3(0.01f, 0.01f, 0.01f), 2e-3f),
+        check(near3(shadowed, Vec3(0.1f, 0.1f, 0.1f), 2e-3f),
               "shadow ON: blocker between P and light removes direct light");
     }
 
