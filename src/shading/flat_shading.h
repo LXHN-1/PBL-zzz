@@ -1,6 +1,7 @@
 // flat_shading.h —— 负责人：成员 C，光照与阴影
-// 说明：Flat 着色的三个独立入口：
-//       几何面法线、单个三角形的光照结果、批量写入顶点颜色。
+// 说明：Flat 着色的两阶段接口：
+//       1. 每个三角形计算一次光照，写入三个顶点的 vColor；
+//       2. B 完成裁剪、光栅化和深度测试后，把可见片元写入颜色帧缓冲。
 #pragma once
 
 #include "shading_types.h"
@@ -31,5 +32,11 @@ void applyFlatShading(std::vector<minihall::ShadedVertex>& vertices,
                       const Vec3& cameraPosition,
                       const Light& light,
                       const Material& material);
+
+// 输入：已经由 RenderPipeline 完成裁剪、光栅化和深度测试的可见片元。
+//       Flat 路径下 fragment.color 是该三角形共用的线性 RGB 颜色。
+// 输出：对每个片元做最终 sRGB 编码并写入 target.color，不改动深度。
+void writeFlatFragments(minihall::FrameBuffer& target,
+                        const std::vector<minihall::Fragment>& fragments);
 
 } // namespace shading

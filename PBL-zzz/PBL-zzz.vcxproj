@@ -158,6 +158,7 @@
     <ClCompile Include="..\src\core\mesh.cpp" />
     <ClCompile Include="..\src\pipeline\Clipper.cpp" />
     <ClCompile Include="..\src\pipeline\Rasterizer.cpp" />
+    <ClCompile Include="..\src\shading\color_utils.cpp" />
     <ClCompile Include="..\src\shading\flat_shading.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -168,6 +169,7 @@
     <ClInclude Include="..\src\pipeline\Pipeline.h" />
     <ClInclude Include="..\src\pipeline\PipelineTypes.h" />
     <ClInclude Include="..\src\pipeline\Rasterizer.h" />
+    <ClInclude Include="..\src\shading\color_utils.h" />
     <ClInclude Include="..\src\shading\flat_shading.h" />
     <ClInclude Include="..\src\shading\shading_types.h" />
   </ItemGroup>

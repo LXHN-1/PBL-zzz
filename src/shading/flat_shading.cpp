@@ -1,5 +1,6 @@
 // flat_shading.cpp —— 负责人：成员 C，光照与阴影
 #include "flat_shading.h"
+#include "color_utils.h"
 
 #include <algorithm>
 #include <cmath>
@@ -79,6 +80,24 @@ void applyFlatShading(std::vector<minihall::ShadedVertex>& vertices,
         vertices[i].vColor = color;
         vertices[i + 1].vColor = color;
         vertices[i + 2].vColor = color;
+    }
+}
+
+void writeFlatFragments(minihall::FrameBuffer& target,
+                        const std::vector<minihall::Fragment>& fragments)
+{
+    for (const minihall::Fragment& fragment : fragments)
+    {
+        if (fragment.x < 0 || fragment.x >= target.width ||
+            fragment.y < 0 || fragment.y >= target.height) {
+            continue;
+        }
+
+        const std::size_t index =
+            static_cast<std::size_t>(fragment.y) * target.width + fragment.x;
+
+        // B 输出的 fragment.color 仍是线性 RGB；这里才做显示编码。
+        target.color[index] = packLinearRgbToArgb(fragment.color);
     }
 }
 

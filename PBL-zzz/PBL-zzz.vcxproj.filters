@@ -30,6 +30,9 @@
     <ClCompile Include="..\src\app\main.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\shading\color_utils.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\shading\flat_shading.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -54,6 +57,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="..\src\pipeline\Rasterizer.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\shading\color_utils.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="..\src\shading\flat_shading.h">
