@@ -36,6 +36,12 @@
     <ClCompile Include="..\src\shading\flat_shading.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\raytrace\RayTracer.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\nav2d\Nav2D.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\core\bezier_surface.h">
@@ -65,9 +71,16 @@
     <ClInclude Include="..\src\shading\flat_shading.h">
       <Filter>头文件</Filter>
     </ClInclude>
-
-
     <ClInclude Include="..\src\shading\shading_types.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\core\SceneState.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\raytrace\RayTracer.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\nav2d\Nav2D.h">
       <Filter>头文件</Filter>
     </ClInclude>
   </ItemGroup>
