@@ -2,7 +2,9 @@
 //  src/raytrace/RayTracer.h  —  CPU 光追模块（负责人：D）
 //  联调：只读 core::SceneState（A 冻结）；网格/相机沿用 core 标准。
 //  功能：主射线、射线-球、射线-三角形、最近交点、直接光（含阴影射线）、
-//        一次镜面间接光、ReflectionLog、纹理采样、调试模式、PPM 输出。
+//        一次镜面间接光、ReflectionLog、调试模式、PPM 输出。
+//  光照/纹理/显示口径：调用 C 的 shading::evaluateLight/evaluateAmbient/
+//        sampleTexture/linearToSrgb，不在 D 内重复实现 Blinn-Phong 或采样公式。
 //  说明：不 include OpenGL/GLUT；输出为 CPU 内存中的线性 RGB 帧缓冲。
 // ============================================================================
 #ifndef PBL_RAYTRACER_H
@@ -125,10 +127,6 @@ private:
 
     const core::SceneState& scene_;   // 只读
 };
-
-// CPU 纹理采样：线性 RGB 纹理；repeat wrap + bilinear。
-// UV 约定：u 向右、v 向上；像素数据按行优先、row 0 在图像最上方。
-Vec3 sampleTexture(const core::Texture& tex, float u, float v);
 
 // 写二进制 PPM（P6）：写前按 C 的 sRGB 分段传递函数编码并量化到 0..255。
 bool writePPM(const std::string& path, const Framebuffer& fb);

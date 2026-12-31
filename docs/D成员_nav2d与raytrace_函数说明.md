@@ -98,7 +98,7 @@ D 的求交函数在出口统一保证 `N·d < 0`，即法线朝向射线来的�
 | 函数 | 作用 | 输入 / 输出 |
 |---|---|---|
 | `occluded(origin, L, lightDist)` | 阴影射线是否被挡 | 从 `P+N*kSelfEps` 朝灯走，区间 `(kEps, lightDist-kSelfEps)`；碰到任何物体就返回 true |
-| `albedoAt(rec, mat)` | 取命中点的基色 | 有合法纹理索引时 `mat.albedo * sampleTexture(...)`，否则 `mat.albedo` |
+| `albedoAt(rec, mat)` | 取命中点的基色 | 有合法纹理索引时 `shading::multiplyColor(mat.albedo, shading::sampleTexture(...))`，否则 `mat.albedo` |
 | `shadeDirect(rec, V, withShadows)` | 调用 C 的统一 Blinn 直接光 | 对每盏灯调用 `shading::evaluateLight(...)`，D 只负责阴影射线得到的 `visibility` |
 | `ambientOnly(rec, mat)` | 调用 C 的统一环境光 | `shading::evaluateAmbient(scene_, mat, albedo)` |
 | `tracePrimary(...)` 的镜面分支 | 一次镜面间接光 | `R = reflect(I,N)`；次射线最近命中；次命中只调用 `shadeDirect`，不再递归 |
@@ -412,7 +412,7 @@ returnToP1：s=pauseArcS，强制 Paused（给光追冻结当前帧）
 - 光追和光栅化用同一 `SceneState::camera`、同宽高；
 - M1 同机位对照建议固定 320×240；
 - 两边颜色都从线性 RGB 出发，显示前同用 C 的 sRGB 编码；
-- B 的 `Exp1Test.cpp` 目前仍然用 `z=-1`、`near=0.4` 的旧测试坐标，尚未更新；D 的模块不依赖它，但实验①最终要改。
+- B 的 `Exp1Test.cpp` 已更新到 W 在 `z=8` 的 SceneState 版本；D 的模块不依赖它，但实验①仍需全组留存截图/日志。
 
 ## 3.3 与 C 的公共实现对接
 
@@ -420,8 +420,10 @@ D 不再复制光照与纹理算法：
 
 - `RayTracer::shadeDirect` → `shading::evaluateLight(...)`
 - `RayTracer::ambientOnly` → `shading::evaluateAmbient(...)`
-- `pbl::sampleTexture` → `shading::sampleTexture(...)`（保留旧函数名作兼容包装）
+- `RayTracer::albedoAt` → `shading::multiplyColor(...)` + `shading::sampleTexture(...)`
 - `pbl::writePPM` → `shading::linearToSrgb(...)`
+
+D 不再保留 `pbl::sampleTexture` 包装，纹理采样直接使用 `shading::sampleTexture`。
 
 D 只保留自己的职责：
 

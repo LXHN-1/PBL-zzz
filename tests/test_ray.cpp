@@ -7,6 +7,7 @@
 // ============================================================================
 #define _CRT_SECURE_NO_WARNINGS
 #include "raytrace/RayTracer.h"
+#include "shading/texture.h"
 
 #include <cmath>
 #include <cstdio>
@@ -242,9 +243,9 @@ int main() {
             Vec3(1, 0, 0), Vec3(0, 1, 0),
             Vec3(0, 0, 1), Vec3(1, 1, 1)
         };
-        const Vec3 c = sampleTexture(tex, 0.25f, 0.75f);
+        const Vec3 c = shading::sampleTexture(tex, 0.25f, 0.75f);
         check(near3(c, Vec3(1, 0, 0), 1e-5f), "sampleTexture: row0/top, bilinear at texel center");
-        const Vec3 cw = sampleTexture(tex, 1.25f, 0.75f);
+        const Vec3 cw = shading::sampleTexture(tex, 1.25f, 0.75f);
         check(near3(cw, c, 1e-5f), "sampleTexture: repeat wrap");
 
         core::SceneState sc;

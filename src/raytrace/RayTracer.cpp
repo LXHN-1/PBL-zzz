@@ -22,11 +22,6 @@ namespace {
 
 constexpr float kInf = std::numeric_limits<float>::max();
 
-// 逐分量乘：颜色调制 / 材质系数。
-Vec3 mul(const Vec3& a, const Vec3& b) {
-    return Vec3(a.x * b.x, a.y * b.y, a.z * b.z);
-}
-
 // ObjectId 调试模式的固定伪彩色。
 Vec3 debugColor(int id) {
     switch (id) {
@@ -42,11 +37,6 @@ Vec3 debugColor(int id) {
 }
 
 } // namespace
-
-// 兼容 D 原有公开接口：内部改用 C 的唯一 CPU 纹理采样实现。
-Vec3 sampleTexture(const core::Texture& tex, float u, float v) {
-    return shading::sampleTexture(tex, u, v);
-}
 
 RayTracer::RayTracer(const core::SceneState& scene) : scene_(scene) {}
 
@@ -192,7 +182,8 @@ Vec3 RayTracer::albedoAt(const HitRecord& rec, const core::Material& m) const {
     if (m.textureIndex >= 0 &&
         m.textureIndex < static_cast<int>(scene_.textures.size())) {
         const core::Texture& tex = scene_.textures[static_cast<size_t>(m.textureIndex)];
-        return mul(m.albedo, sampleTexture(tex, rec.uv.x, rec.uv.y));
+        return shading::multiplyColor(
+            m.albedo, shading::sampleTexture(tex, rec.uv.x, rec.uv.y));
     }
     return m.albedo;
 }
