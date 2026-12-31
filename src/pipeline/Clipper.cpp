@@ -18,11 +18,12 @@ float Clipper::planeDistance(const Vec4& p, int plane) {
 ShadedVertex Clipper::lerpVertex(const ShadedVertex& a, const ShadedVertex& b, float t) {
     ShadedVertex out;
     out.clipPos = a.clipPos * (1.0f - t) + b.clipPos * t;
-    out.vUv = a.vUv * (1.0f - t) + b.vUv * t;
-    out.vNormal = a.vNormal * (1.0f - t) + b.vNormal * t;
-    out.vColor = a.vColor * (1.0f - t) + b.vColor * t;
-    out.worldPos = a.worldPos * (1.0f - t) + b.worldPos * t;
+    out.vUv = v3Add(v3Mul(a.vUv, 1.0f - t), v3Mul(b.vUv, t));
+    out.vNormal = v3Normalize(v3Add(v3Mul(a.vNormal, 1.0f - t), v3Mul(b.vNormal, t)));
+    out.vColor = v3Add(v3Mul(a.vColor, 1.0f - t), v3Mul(b.vColor, t));
+    out.worldPos = v3Add(v3Mul(a.worldPos, 1.0f - t), v3Mul(b.worldPos, t));
     out.invW = (std::fabs(out.clipPos.w) > 1e-8f) ? (1.0f / out.clipPos.w) : 0.0f;
+    out.objectId = a.objectId;
     return out;
 }
 
@@ -63,6 +64,7 @@ std::vector<ShadedVertex> Clipper::clipPolygonPlane(
                 info.uvStart = v1.vUv;
                 info.uvEnd = v2.vUv;
                 info.uvIntersect = isect.vUv;
+                info.objectId = v1.objectId;
                 onNearPlaneClip(info);
             }
         }
