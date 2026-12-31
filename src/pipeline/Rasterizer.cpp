@@ -17,24 +17,26 @@ std::vector<Fragment> Rasterizer::rasterizeTriangle(
     if (clippedTris.empty()) return frags;
 
     for (const auto& tri : clippedTris) {
-        Vec3 win[3];
+        core::Vec3 win[3];
         float invW[3];
 
         for (int i = 0; i < 3; ++i) {
             float w = tri[i].clipPos.w;
             invW[i] = (std::fabs(w) > 1e-8f) ? (1.0f / w) : 0.0f;
-            Vec3 ndc = tri[i].clipPos.xyz() * invW[i];
+            core::Vec3 ndc(tri[i].clipPos.x * invW[i],
+                           tri[i].clipPos.y * invW[i],
+                           tri[i].clipPos.z * invW[i]);
 
             float wx = (ndc.x + 1.0f) * 0.5f * cfg.viewportW + cfg.viewportX;
             float wy = (1.0f - ndc.y) * 0.5f * cfg.viewportH + cfg.viewportY;
             float wz = (ndc.z + 1.0f) * 0.5f;
-            win[i] = Vec3(wx, wy, wz);
+            win[i] = core::Vec3(wx, wy, wz);
         }
 
         float area = edgeFunction(win[0].x, win[0].y, win[1].x, win[1].y, win[2].x, win[2].y);
         if (std::fabs(area) < 1e-8f) continue;
 
-        // Window Y is flipped, so CCW in NDC becomes negative area in window.
+        // Window Y is flipped, so CCW in NDC appears as negative area in window coords
         bool isFront = cfg.frontFaceCCW ? (area < 0.0f) : (area > 0.0f);
         if (cfg.cullMode == CullMode::Back && !isFront) continue;
         if (cfg.cullMode == CullMode::Front && isFront) continue;
@@ -68,9 +70,11 @@ std::vector<Fragment> Rasterizer::rasterizeTriangle(
                 if (!acceptEdge(b1, tl1)) continue;
                 if (!acceptEdge(b2, tl2)) continue;
 
+                // Depth is linear in screen/window space
                 float depth = b0 * win[0].z + b1 * win[1].z + b2 * win[2].z;
                 if (depth < 0.0f || depth > 1.0f) continue;
 
+                // Perspective-correct weights
                 float denom = b0 * invW[0] + b1 * invW[1] + b2 * invW[2];
                 float l0 = 0.0f, l1 = 0.0f, l2 = 0.0f;
                 if (std::fabs(denom) > 1e-12f) {
@@ -84,24 +88,21 @@ std::vector<Fragment> Rasterizer::rasterizeTriangle(
                 f.x = x;
                 f.y = y;
                 f.depth = depth;
-                f.uv = tri[0].vUv * l0 + tri[1].vUv * l1 + tri[2].vUv * l2;
-                f.normal = normalize(tri[0].vNormal * l0 + tri[1].vNormal * l1 + tri[2].vNormal * l2);
-                f.worldPos = tri[0].worldPos * l0 + tri[1].worldPos * l1 + tri[2].worldPos * l2;
-                f.color = tri[0].vColor * l0 + tri[1].vColor * l1 + tri[2].vColor * l2;
+                f.uv = v3Add(v3Add(v3Mul(tri[0].vUv, l0), v3Mul(tri[1].vUv, l1)), v3Mul(tri[2].vUv, l2));
+                f.normal = v3Normalize(v3Add(v3Add(v3Mul(tri[0].vNormal, l0), v3Mul(tri[1].vNormal, l1)), v3Mul(tri[2].vNormal, l2)));
+                f.worldPos = v3Add(v3Add(v3Mul(tri[0].worldPos, l0), v3Mul(tri[1].worldPos, l1)), v3Mul(tri[2].worldPos, l2));
+                f.color = v3Add(v3Add(v3Mul(tri[0].vColor, l0), v3Mul(tri[1].vColor, l1)), v3Mul(tri[2].vColor, l2));
                 f.invW = denom;
+                f.objectId = tri[0].objectId;
 
-                bool visible = true;
                 if (depthTest && cfg.depthTestEnable) {
                     size_t idx = static_cast<size_t>(y) * fb.width + x;
                     float testDepth = depth + cfg.depthBias;
-                    if (testDepth >= fb.depth[idx]) {
-                        visible = false;
-                    } else {
-                        fb.depth[idx] = testDepth;
-                    }
+                    if (testDepth >= fb.depth[idx]) continue;
+                    fb.depth[idx] = testDepth;
                 }
 
-                if (visible) frags.push_back(f);
+                frags.push_back(f);
             }
         }
     }
