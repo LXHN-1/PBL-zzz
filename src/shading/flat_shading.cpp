@@ -27,7 +27,7 @@ core::Vec3 computeFlatDirectColor(const core::Vec3& p0,
 
     core::Vec3 direct(0.0f, 0.0f, 0.0f);
 
-    // 当前 Flat 的临时基础色取 material.albedo；纹理在片元阶段调制。
+    // Flat 的唯一区别：直接光在三角形重心求值一次。
     for (const core::Light& light : scene.lights) {
         const LightContribution contribution = evaluateLight(
             scene, material, material.albedo, light,
@@ -45,16 +45,16 @@ void applyFlatShading(std::vector<minihall::ShadedVertex>& vertices,
     for (std::size_t i = 0; i + 2 < vertices.size(); i += 3)
     {
         const core::Vec3 direct = computeFlatDirectColor(
-            toCore(vertices[i].worldPos),
-            toCore(vertices[i + 1].worldPos),
-            toCore(vertices[i + 2].worldPos),
+            vertices[i].worldPos,
+            vertices[i + 1].worldPos,
+            vertices[i + 2].worldPos,
             scene,
             material);
 
-        const minihall::Vec3 renderColor = toRender(direct);
-        vertices[i].vColor = renderColor;
-        vertices[i + 1].vColor = renderColor;
-        vertices[i + 2].vColor = renderColor;
+        // 三个顶点写同一个面颜色，B 插值后仍为常数。
+        vertices[i].vColor = direct;
+        vertices[i + 1].vColor = direct;
+        vertices[i + 2].vColor = direct;
     }
 }
 

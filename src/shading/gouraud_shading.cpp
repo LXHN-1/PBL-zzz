@@ -9,8 +9,8 @@ void applyGouraudShading(std::vector<minihall::ShadedVertex>& vertices,
                          const core::Material& material)
 {
     for (minihall::ShadedVertex& vertex : vertices) {
-        const core::Vec3 p = toCore(vertex.worldPos);
-        const core::Vec3 n = toCore(vertex.vNormal).normalized();
+        const core::Vec3 p = vertex.worldPos;
+        const core::Vec3 n = vertex.vNormal.normalized();
         const core::Vec3 toView =
             (scene.camera.pos - p).normalized();
 
@@ -22,7 +22,7 @@ void applyGouraudShading(std::vector<minihall::ShadedVertex>& vertices,
             direct += contribution.direct;
         }
 
-        vertex.vColor = toRender(direct);
+        vertex.vColor = direct;
     }
 }
 

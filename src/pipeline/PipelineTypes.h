@@ -56,8 +56,6 @@ inline core::Vec3 v3Normalize(const core::Vec3& v) {
 }
 
 // Column-major Mat4 helpers assuming core::Mat4 has float m[16]
-inline core::Vec4_dummy_not_used(); // placeholder removed below
-
 inline Vec4 mat4MulVec4(const core::Mat4& m, const Vec4& v) {
     // Column-major layout: m[col * 4 + row]
     const float* mm = &m.m[0];

@@ -6,7 +6,6 @@
 #include "gouraud_shading.h"
 #include "lighting.h"
 #include "phong_shading.h"
-#include "shading_types.h"
 #include "texture.h"
 
 #include <cmath>
@@ -18,35 +17,29 @@ namespace {
 
 std::vector<minihall::ShadedVertex> buildRenderVertices(
     const core::Object& object,
-    const core::Camera& camera,
-    int width,
-    int height,
-    const minihall::Mat4& viewProjection)
+    const core::Mat4& viewProjection)
 {
-    (void)camera;
     std::vector<minihall::ShadedVertex> vertices;
     vertices.reserve(object.tris.size() * 3);
 
     for (const core::Triangle& triangle : object.tris) {
         for (const core::TriVertex& source : triangle.v) {
             minihall::ShadedVertex vertex;
-            vertex.worldPos = toRender(source.pos);
-            vertex.vNormal = toRender(source.normal);
-            vertex.vUv = minihall::Vec2(source.uv.x, source.uv.y);
-            vertex.vColor = minihall::Vec3(1.0f, 1.0f, 1.0f);
-            vertex.clipPos =
-                viewProjection *
-                minihall::Vec4(vertex.worldPos, 1.0f);
+            vertex.worldPos = source.pos;
+            vertex.vNormal = source.normal;
+            vertex.vUv = source.uv; // core::Vec3: x=u, y=v, z reserved
+            vertex.vColor = core::Vec3(1.0f, 1.0f, 1.0f);
+            vertex.clipPos = minihall::mat4MulVec4(
+                viewProjection, minihall::Vec4(source.pos, 1.0f));
             vertex.invW =
                 (std::fabs(vertex.clipPos.w) > 1e-8f)
                     ? (1.0f / vertex.clipPos.w)
                     : 0.0f;
+            vertex.objectId = static_cast<int>(object.id);
             vertices.push_back(vertex);
         }
     }
 
-    (void)width;
-    (void)height;
     return vertices;
 }
 
@@ -89,14 +82,14 @@ core::Vec3 shadeFlatOrGouraudFragment(
     const core::Vec3 ambient =
         evaluateAmbient(scene, material, albedo);
 
-    // Flat/Gouraud 的 B 输出是直接光项；这里乘纹理与主灯可见性。
-    const core::Vec3 directPreTexture = toCore(fragment.color);
-    const core::Vec3 direct = multiplyColor(directPreTexture, textureColor);
+    // B 输出的是顶点阶段算好的直接光项；这里乘纹理与主灯可见性。
+    const core::Vec3 direct =
+        multiplyColor(fragment.color, textureColor);
 
     float visibility = 1.0f;
     if (shadowsEnabled && shadowMap && shadowMap->valid()) {
         visibility = sampleShadowVisibility(
-            *shadowMap, toCore(fragment.worldPos));
+            *shadowMap, fragment.worldPos);
     }
 
     return ambient + direct * visibility;
@@ -116,8 +109,8 @@ core::Vec3 shadePhongPath(const core::SceneState& scene,
 
     return shadePhongFragment(
         scene, material, albedo,
-        toCore(fragment.worldPos),
-        toCore(fragment.normal),
+        fragment.worldPos,
+        fragment.normal,
         shadowMap, shadowsEnabled);
 }
 
@@ -137,21 +130,9 @@ bool renderScene(const core::SceneState& scene,
     target.resize(width, height);
     target.clear(packLinearRgbToArgb(scene.background), 1.0f);
 
-    const minihall::Vec3 eye = toRender(scene.camera.pos);
-    const core::Vec3 targetCore =
-        scene.camera.pos + scene.camera.forward;
-    const minihall::Vec3 center = toRender(targetCore);
-    const minihall::Vec3 up = toRender(scene.camera.up);
-
-    const minihall::Mat4 view =
-        minihall::Mat4::lookAt(eye, center, up);
-    const minihall::Mat4 projection =
-        minihall::Mat4::perspective(
-            scene.camera.fovYdeg,
-            static_cast<float>(width) / static_cast<float>(height),
-            scene.camera.nearPlane,
-            scene.camera.farPlane);
-    const minihall::Mat4 viewProjection = projection * view;
+    // B 的新接口统一从 SceneState 生成 core::Mat4 的相机 ViewProj。
+    const core::Mat4 viewProjection =
+        minihall::makeViewProjFromScene(scene, width, height);
 
     minihall::PipelineConfig config;
     config.viewportX = 0;
@@ -173,8 +154,7 @@ bool renderScene(const core::SceneState& scene,
         }
 
         std::vector<minihall::ShadedVertex> vertices =
-            buildRenderVertices(object, scene.camera,
-                                width, height, viewProjection);
+            buildRenderVertices(object, viewProjection);
 
         // 三条路径在 B 之前的准备步骤。
         if (settings.mode == ShadingMode::Flat) {
