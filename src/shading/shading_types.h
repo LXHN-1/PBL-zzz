@@ -1,25 +1,25 @@
 // shading_types.h —— 负责人：成员 C，光照与阴影
-// 说明：光照和材质参数统一使用线性 RGB。
+// 说明：材质和灯光统一来自 core::SceneState，不在 shading 模块另建第二套结构。
+//       本文件只保留 C 的 core 数学类型与 B 的 minihall 渲染类型之间的转换工具。
 #pragma once
 
+#include "core/SceneState.h"
 #include "PipelineTypes.h"
 
 namespace shading {
 
-using minihall::Vec3;
+// 输入：B/管线使用的 minihall::Vec3。
+// 输出：共享场景/光照计算使用的 core::Vec3。
+inline core::Vec3 toCore(const minihall::Vec3& v)
+{
+    return core::Vec3(v.x, v.y, v.z);
+}
 
-// 点光源参数。最终与 D 的 SceneState 统一时可把这些字段并入 SceneState。
-struct Light {
-    Vec3  position{ 0.0f, 4.0f, 3.0f }; // 世界空间灯位
-    Vec3  color{ 1.0f, 1.0f, 1.0f };    // 线性 RGB 光色
-    float ambientStrength = 0.15f;       // 环境光强度
-};
-
-// 表面材质参数。
-struct Material {
-    Vec3  baseColor{ 0.8f, 0.2f, 0.1f };      // 线性 RGB 基础色
-    Vec3  specularColor{ 1.0f, 1.0f, 1.0f };  // 镜面高光颜色
-    float shininess = 32.0f;                   // 高光指数，越大高光越集中
-};
+// 输入：共享场景/光照计算使用的 core::Vec3。
+// 输出：B 的 ShadedVertex/Fragment 使用的 minihall::Vec3。
+inline minihall::Vec3 toRender(const core::Vec3& v)
+{
+    return minihall::Vec3(v.x, v.y, v.z);
+}
 
 } // namespace shading

@@ -17,7 +17,18 @@ float linearToSrgb(float linear)
     return 1.055f * std::pow(c, 1.0f / 2.4f) - 0.055f;
 }
 
-uint32_t packLinearRgbToArgb(const Vec3& linearRgb)
+float srgbToLinear(float srgb)
+{
+    const float c = std::clamp(srgb, 0.0f, 1.0f);
+
+    // sRGB 解码：纹理进入线性光照空间前使用。
+    if (c <= 0.04045f) {
+        return c / 12.92f;
+    }
+    return std::pow((c + 0.055f) / 1.055f, 2.4f);
+}
+
+uint32_t packLinearRgbToArgb(const core::Vec3& linearRgb)
 {
     const auto toByte = [](float value) -> uint32_t {
         const float srgb = linearToSrgb(value);

@@ -8,6 +8,8 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "raytrace/RayTracer.h"
 #include "shading/color_utils.h"
+#include "shading/lighting.h"
+#include "shading/texture.h"
 
 #include <algorithm>
 #include <cmath>
@@ -41,38 +43,9 @@ Vec3 debugColor(int id) {
 
 } // namespace
 
-// CPU 纹理：repeat wrap + bilinear。
-// v=0 对应图像底部，v=1 对应图像顶部；像素 row 0 视为图像顶行。
+// 兼容 D 原有公开接口：内部改用 C 的唯一 CPU 纹理采样实现。
 Vec3 sampleTexture(const core::Texture& tex, float u, float v) {
-    if (tex.width <= 0 || tex.height <= 0 ||
-        tex.pixels.size() < static_cast<size_t>(tex.width) * static_cast<size_t>(tex.height)) {
-        return Vec3(1, 1, 1);
-    }
-
-    u = u - std::floor(u);
-    v = v - std::floor(v);
-    const float x = u * static_cast<float>(tex.width) - 0.5f;
-    const float y = (1.0f - v) * static_cast<float>(tex.height) - 0.5f;
-    const int x0 = static_cast<int>(std::floor(x));
-    const int y0 = static_cast<int>(std::floor(y));
-    const float fx = x - static_cast<float>(x0);
-    const float fy = y - static_cast<float>(y0);
-
-    auto at = [&tex](int px, int py) -> Vec3 {
-        int wx = px % tex.width;
-        int wy = py % tex.height;
-        if (wx < 0) wx += tex.width;
-        if (wy < 0) wy += tex.height;
-        return tex.pixels[static_cast<size_t>(wy) * static_cast<size_t>(tex.width) + static_cast<size_t>(wx)];
-    };
-
-    const Vec3 c00 = at(x0, y0);
-    const Vec3 c10 = at(x0 + 1, y0);
-    const Vec3 c01 = at(x0, y0 + 1);
-    const Vec3 c11 = at(x0 + 1, y0 + 1);
-    const Vec3 c0 = c00 * (1.0f - fx) + c10 * fx;
-    const Vec3 c1 = c01 * (1.0f - fx) + c11 * fx;
-    return c0 * (1.0f - fy) + c1 * fy;
+    return shading::sampleTexture(tex, u, v);
 }
 
 RayTracer::RayTracer(const core::SceneState& scene) : scene_(scene) {}
@@ -224,57 +197,40 @@ Vec3 RayTracer::albedoAt(const HitRecord& rec, const core::Material& m) const {
     return m.albedo;
 }
 
-// 按 C 的 shading 口径做直接光：
-//   baseColor      <- core::Material::albedo（有纹理时再乘纹理）
-//   specularColor  <- core::Material::ks
-//   shininess      <- core::Material::shininess
-//   ambientStrength<- core::SceneState::ambient.x（C 的 Light 是逐灯 scalar，
-//                     A 的 SceneState 只有全局 Vec3 ambient，暂取 x 分量；
-//                     单灯场景把 scene.ambient 设成 (strength,strength,strength)）
-//   light.color    <- core::Light::color（C 的 Light 没有 intensity 字段，暂忽略 intensity）
-// 高光使用 Blinn 半程向量 H=normalize(L+V)，与 C 的 flat_shading 一致。
+// 统一采用 C 的公共材质/光照函数；D 只负责射线可见性和阴影射线。
 Vec3 RayTracer::shadeDirect(const HitRecord& rec, const Vec3& V, bool withShadows) const {
-    const core::Material& m = scene_.objects[static_cast<size_t>(rec.objectIndex)].mat;
-    const Vec3 base = albedoAt(rec, m);
-    const float ambientStrength = scene_.ambient.x;
-    Vec3 out(0, 0, 0);
+    const core::Material& material =
+        scene_.objects[static_cast<size_t>(rec.objectIndex)].mat;
+    const Vec3 albedo = albedoAt(rec, material);
 
-    for (const core::Light& li : scene_.lights) {
-        // C 的 ambient 是每盏灯一项：baseColor * light.color * ambientStrength。
-        out += mul(base, li.color) * ambientStrength;
+    Vec3 out(0.0f, 0.0f, 0.0f);
 
-        const Vec3  toL = li.pos - rec.P;
-        const float dist = toL.length();
-        if (dist < core::kEps) continue;
-        const Vec3  L = toL * (1.0f / dist);
-        const float ndl = rec.N.dot(L);
-        if (ndl <= 0.0f) continue;
-
-        if (withShadows && occluded(rec.P + rec.N * core::kSelfEps, L, dist)) continue;
-
-        // C 的 diffuse：baseColor * light.color * (N·L)。
-        out += mul(base, li.color) * ndl;
-
-        // C 的 specular：specularColor * light.color * (N·H)^shininess。
-        const Vec3  H   = (L + V).normalized();
-        const float ndh = std::max(0.0f, rec.N.dot(H));
-        const float shininess = std::max(m.shininess, 1.0f);
-        if (ndh > 0.0f) {
-            out += mul(m.ks, li.color) * std::pow(ndh, shininess);
+    for (const core::Light& light : scene_.lights) {
+        float visibility = 1.0f;
+        if (withShadows) {
+            const Vec3 toLightVector = light.pos - rec.P;
+            const float lightDist = toLightVector.length();
+            if (lightDist > core::kEps) {
+                const Vec3 L = toLightVector * (1.0f / lightDist);
+                if (occluded(rec.P + rec.N * core::kSelfEps, L, lightDist)) {
+                    visibility = 0.0f;
+                }
+            }
         }
+
+        const shading::LightContribution contribution =
+            shading::evaluateLight(
+                scene_, material, albedo, light,
+                rec.P, rec.N, V, visibility);
+        out += contribution.ambient + contribution.direct;
     }
+
     return out;
 }
 
-// 直接光关闭时只保留 C 口径的 ambient（每盏灯一项）。
+// 直接光关闭时只保留 C 的统一环境光项。
 Vec3 RayTracer::ambientOnly(const HitRecord& rec, const core::Material& m) const {
-    const Vec3 base = albedoAt(rec, m);
-    const float ambientStrength = scene_.ambient.x;
-    Vec3 out(0, 0, 0);
-    for (const core::Light& li : scene_.lights) {
-        out += mul(base, li.color) * ambientStrength;
-    }
-    return out;
+    return shading::evaluateAmbient(scene_, m, albedoAt(rec, m));
 }
 
 // 单条主射线：调试模式 / Lit；Lit 下镜面物体可选一次反射。

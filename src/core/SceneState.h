@@ -81,12 +81,18 @@ struct Light {
 };
 
 // ---------- 纹理（CPU 像素；不存 OpenGL texture id） ----------
+enum class TextureWrapMode {
+    Repeat,
+    ClampToEdge
+};
+
 struct Texture {
     int width  = 0;
     int height = 0;
-    std::vector<Vec3> pixels;  // 线性 RGB，按行优先 width*height；
-                               // 解码、gamma 还原、wrap、bilinear 口径由 C 统一，
-                               // 光栅与光追必须调用同一个采样函数。
+    std::vector<Vec3> pixels;  // 线性 RGB，按行优先 width*height；row 0 = 图像顶行
+    // 解码、gamma 还原、wrap、bilinear 口径由 C 统一，光栅与光追调用同一个采样函数。
+    TextureWrapMode wrapS = TextureWrapMode::Repeat;
+    TextureWrapMode wrapT = TextureWrapMode::Repeat;
 };
 
 // ---------- 物体 ----------

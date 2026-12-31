@@ -162,6 +162,12 @@
     <ClCompile Include="..\src\raytrace\RayTracer.cpp" />
     <ClCompile Include="..\src\shading\color_utils.cpp" />
     <ClCompile Include="..\src\shading\flat_shading.cpp" />
+    <ClCompile Include="..\src\shading\gouraud_shading.cpp" />
+    <ClCompile Include="..\src\shading\lighting.cpp" />
+    <ClCompile Include="..\src\shading\phong_shading.cpp" />
+    <ClCompile Include="..\src\shading\renderer.cpp" />
+    <ClCompile Include="..\src\shading\shadow_map.cpp" />
+    <ClCompile Include="..\src\shading\texture.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\core\bezier_surface.h" />
@@ -177,6 +183,12 @@
     <ClInclude Include="..\src\shading\color_utils.h" />
     <ClInclude Include="..\src\shading\flat_shading.h" />
     <ClInclude Include="..\src\shading\shading_types.h" />
+    <ClInclude Include="..\src\shading\gouraud_shading.h" />
+    <ClInclude Include="..\src\shading\lighting.h" />
+    <ClInclude Include="..\src\shading\phong_shading.h" />
+    <ClInclude Include="..\src\shading\renderer.h" />
+    <ClInclude Include="..\src\shading\shadow_map.h" />
+    <ClInclude Include="..\src\shading\texture.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
